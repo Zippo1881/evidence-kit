@@ -57,6 +57,12 @@ Without `--expect` the check still tells you whether the files were changed, but
 
 `evidence-kit inspect REF-0412.zip` shows the manifest without checking it.
 
+## Checking in a browser
+
+If the person receiving a bundle doesn't use the command line, they can open
+https://zippo1881.github.io/evidence-kit/web/ and drop the bundle on the page.
+The check runs entirely in their browser; the file isn't uploaded. The page is in `web/` and runs the same checks as `evidence-kit verify`.
+
 ## What it does not do
 
 - It can't tell whether a photo was real before it was sealed. A fake sealed today stays a fake.
@@ -69,6 +75,8 @@ Without `--expect` the check still tells you whether the files were changed, but
 pip install ".[test]"
 pytest
 ```
+
+If Node 22 or newer is installed, the tests also run the browser checker against the same bundles and make sure both give the same answer.
 
 ## Licence
 

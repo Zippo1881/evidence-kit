@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check an evidence bundle</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --fg:#1d232b; --muted:#5b6673; --line:#d9dee4; --bg:#f6f7f9; --ok:#1f7a45; --bad:#b3261e; --warn:#8a5a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 24px; }
+  #drop { border: 2px dashed var(--line); border-radius: 10px; background:#fff; padding: 36px 20px; text-align:center; cursor:pointer; }
+  #drop.over { border-color: var(--fg); }
+  #drop strong { display:block; font-size:1.05rem; margin-bottom:4px; }
+  label { display:block; font-weight:600; margin: 20px 0 6px; }
+  input[type=text] { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font: 15px ui-monospace, Consolas, monospace; }
+  .hint { color: var(--muted); font-size: .9rem; margin-top: 4px; }
+  #result { margin-top: 28px; display:none; }
+  .verdict { border-radius:10px; padding:16px 18px; color:#fff; font-weight:600; font-size:1.1rem; }
+  .verdict.ok { background: var(--ok); } .verdict.bad { background: var(--bad); }
+  .verdict small { display:block; font-weight:400; font-size:.95rem; opacity:.95; margin-top:2px; }
+  ul.msgs { list-style:none; padding:0; margin:14px 0 0; }
+  ul.msgs li { padding:8px 12px; border-left:4px solid; background:#fff; margin-bottom:6px; border-radius:4px; }
+  ul.msgs li.err { border-left-color: var(--bad); } ul.msgs li.warn { border-left-color: var(--warn); }
+  table { width:100%; border-collapse: collapse; background:#fff; margin-top:14px; border-radius:8px; overflow:hidden; }
+  th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); vertical-align:top; font-size:.95rem; }
+  th { width: 34%; color: var(--muted); font-weight:600; }
+  code { font: 14px ui-monospace, Consolas, monospace; word-break: break-all; }
+  h2 { font-size:1.1rem; margin: 26px 0 0; }
+  #unsupported { display:none; background:#fff3cd; border:1px solid #e6cf85; padding:12px 14px; border-radius:8px; margin-bottom:18px; }
+  footer { color: var(--muted); font-size:.9rem; margin-top: 40px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Check an evidence bundle</h1>
+  <p class="lead">Drop a bundle made with evidence-kit to see whether anything in it was changed after it was sealed. The check runs in your browser; the file is not uploaded anywhere.</p>
+
+  <div id="unsupported">This browser can't check Ed25519 signatures. Please use a recent Chrome, Edge, Firefox or Safari.</div>
+
+  <div id="drop" tabindex="0" role="button" aria-label="Choose a bundle file">
+    <strong>Drop the bundle here</strong>
+    <span class="hint">or click to choose a .zip file</span>
+    <input id="file" type="file" accept=".zip,application/zip" hidden>
+  </div>
+
+  <label for="expect">Fingerprint you expect (optional)</label>
+  <input id="expect" type="text" placeholder="e.g. 26e3:ce8e:9643:c306:02d8:a204:3789:ce21" autocomplete="off" spellcheck="false">
+  <div class="hint">Get this from the sender directly (in person, by phone, on their letterhead). Without it, the check can say the files weren't changed, but not who sealed them.</div>
+
+  <section id="result" aria-live="polite"></section>
+
+  <footer>evidence-kit · Apache-2.0 · <a href="https://github.com/Zippo1881/evidence-kit">source</a></footer>
+</main>
+
+<script type="module">
+import { verifyBundle, ed25519Supported } from "./verify.js";
+
+const drop = document.getElementById("drop");
+const input = document.getElementById("file");
+const expect = document.getElementById("expect");
+const out = document.getElementById("result");
+let lastFile = null;
+
+ed25519Supported().then((ok) => { if (!ok) document.getElementById("unsupported").style.display = "block"; });
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const size = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n/1024).toFixed(1)} KB` : `${(n/1048576).toFixed(1)} MB`;
+
+function row(k, v) { return v == null || v === "" ? "" : `<tr><th>${esc(k)}</th><td>${v}</td></tr>`; }
+
+function locationText(loc, area) {
+  if (!loc) return null;
+  if (loc.type === "Point" && Array.isArray(loc.coordinates)) {
+    const [lon, lat] = loc.coordinates;
+    return `Point: ${esc(lat)}, ${esc(lon)} (lat, lon)`;
+  }
+  if (loc.type === "Polygon" && Array.isArray(loc.coordinates?.[0])) {
+    return `Polygon with ${loc.coordinates[0].length - 1} corners` + (area != null ? `, declared ${esc(area)} ha` : "");
+  }
+  return esc(loc.type);
+}
+
+async function check(file) {
+  lastFile = file;
+  out.style.display = "block";
+  out.innerHTML = "<p>Checking…</p>";
+  let r;
+  try {
+    r = await verifyBundle(await file.arrayBuffer(), expect.value.trim() || null);
+  } catch (e) {
+    r = { ok: false, errors: [`could not check this file: ${e.message}`], warnings: [], manifest: null, fingerprint: null };
+  }
+  const m = r.manifest || {};
+  let html = r.ok
+    ? `<div class="verdict ok">Nothing was changed after sealing.<small>${esc(file.name)}</small></div>`
+    : `<div class="verdict bad">This bundle failed the check.<small>${esc(file.name)}</small></div>`;
+  if (r.errors.length || r.warnings.length) {
+    html += `<ul class="msgs">${r.errors.map((e) => `<li class="err">${esc(e)}</li>`).join("")}${r.warnings.map((w) => `<li class="warn">${esc(w)}</li>`).join("")}</ul>`;
+  }
+  if (r.manifest) {
+    const subj = m.subject || {};
+    html += `<h2>What the bundle says</h2><p class="hint">${r.ok ? "These details are covered by the signature." : "Treat these details with caution: the check failed."}</p><table>`;
+    html += row("Signed by key", r.fingerprint ? `<code>${esc(r.fingerprint)}</code>` : null);
+    html += row("Signer name (as given)", m.signer?.name ? esc(m.signer.name) : null);
+    html += row("Sealed at", m.created_at ? esc(m.created_at) : null);
+    html += row("Kind", subj.kind ? esc(subj.kind) : null);
+    html += row("Reference", subj.reference ? esc(subj.reference) : null);
+    html += row("Location", locationText(m.location, m.declared_area_ha));
+    html += row("Notes", m.notes ? esc(m.notes) : null);
+    html += "</table>";
+    if (Array.isArray(m.files)) {
+      html += `<h2>Files</h2><table>${m.files.map((f) => `<tr><th><code>${esc(String(f.path).replace(/^files\//, ""))}</code></th><td>${size(f.bytes)}<br><code>${esc(f.sha256)}</code></td></tr>`).join("")}</table>`;
+    }
+  } else if (r.fingerprint) {
+    html += `<table>${row("Key in bundle", `<code>${esc(r.fingerprint)}</code>`)}</table>`;
+  }
+  out.innerHTML = html;
+}
+
+drop.addEventListener("click", () => input.click());
+drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+input.addEventListener("change", () => input.files[0] && check(input.files[0]));
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) check(e.dataTransfer.files[0]); });
+expect.addEventListener("change", () => lastFile && check(lastFile));
+</script>
+</body>
+</html>

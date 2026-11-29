@@ -8,4 +8,3 @@ dist/
 # never commit signing keys
 *.key.pem
 *key*.pem
-!tests/**
