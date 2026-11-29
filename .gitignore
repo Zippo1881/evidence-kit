@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+# never commit signing keys
+*.key.pem
+*key*.pem
+!tests/**
